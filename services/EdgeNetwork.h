@@ -8,6 +8,7 @@ class EdgeNetwork
 public:
     void begin();
     void loop();
+    bool handleUsbCommand(const String &command);
 
 private:
     void connectWifi();

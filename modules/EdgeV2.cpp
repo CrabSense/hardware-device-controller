@@ -24,8 +24,7 @@ bool heartbeatValid = false;
 uint64_t lastHeartbeatEpoch = 0;
 constexpr unsigned long WATCHDOG_MS = 8000;
 constexpr uint64_t MIN_EPOCH = 1700000000ULL;
-// ON is deliberately locked until physical wiring and independent interlocks are verified.
-bool permitOn(unsigned) { return false; }
+bool permitOn(unsigned channel) { return channel >= 1 && channel <= getOutputCount(); }
 String signature(const String& body) {
     unsigned char digest[32];
     const auto* md = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
@@ -62,6 +61,7 @@ void reply(WebServer& server, JsonDocument& d, int status) {
 void reject(WebServer& server,int code,const char* reason) { JsonDocument d; d["success"]=false; d["message"]=reason; reply(server,d,code); }
 }
 namespace edgev2fw {
+bool relayOnEnabled() { return storageOk && capabilityOk && authenticated && heartbeatValid; }
 void begin(WebServer& server) {
     allOutputsOff(); storageOk=getOutputCount()>0 && getOutputCount()<=edgev2::MAX_OUTPUTS && nvs.begin("edgev2",false);
     if(storageOk) {
@@ -109,7 +109,7 @@ bool serial(const String& line) {
     if(!storageOk || !capabilityOk || !validKey(candidate) || !key.isEmpty() || nvs.getBool("commissioned",false)) { Serial.println("ERR edge key provisioning denied"); return true; }
     for(unsigned ch=1;ch<=getOutputCount();++ch) if(nvs.putULong64(slot(ch).c_str(),0)!=sizeof(uint64_t)) { storageOk=false; Serial.println("ERR sequence storage"); return true; }
     if(nvs.putUInt("slotCount",getOutputCount())!=sizeof(uint32_t) || !nvs.putBool("commissioned",true) || nvs.putString("key",candidate)!=candidate.length()) {storageOk=false; Serial.println("ERR key storage"); return true;}
-    key=candidate; authenticated=true; capabilityOk=initializeCapabilityManifest(nvs); Serial.println("OK edge key provisioned; ON remains locked"); return true;
+    key=candidate; authenticated=true; capabilityOk=initializeCapabilityManifest(nvs); Serial.println("OK edge key provisioned"); return true;
 }
 void handle(WebServer& server,const String& deviceCode) {
     if(!authenticated || !capabilityOk || !validKey(key)) { reject(server,503,"not_commissioned"); return; }
@@ -120,7 +120,14 @@ void handle(WebServer& server,const String& deviceCode) {
     const time_t clock=time(nullptr);
     if(clock<static_cast<time_t>(MIN_EPOCH) || !doc["expiresEpoch"].is<uint64_t>()) {reject(server,409,"clock_or_expiry_invalid");return;}
     uint64_t now=static_cast<uint64_t>(clock), expires=doc["expiresEpoch"].as<uint64_t>();
-    if(expires<=now || expires-now>60) {reject(server,409,"expired_or_invalid_deadline");return;}
+    if(expires<=now || expires-now>60) {
+        JsonDocument error;
+        error["success"]=false;
+        error["message"]="expired_or_invalid_deadline";
+        error["serverEpoch"]=now;
+        reply(server,error,409);
+        return;
+    }
     String kind=doc["kind"]|""; String nonce=doc["nonce"]|"";
     if(nonce.length()!=36) {reject(server,400,"nonce_required");return;}
     JsonDocument out; out["nonce"]=nonce; out["deviceCode"]=deviceCode; out["protocol"]=2;

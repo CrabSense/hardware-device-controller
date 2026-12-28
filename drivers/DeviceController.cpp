@@ -61,7 +61,7 @@ void allOutputsOff()
 
 bool setOutput(uint8_t channel, bool enabled)
 {
-    if (enabled || !validChannel(channel))
+    if (!validChannel(channel))
     {
         return false;
     }

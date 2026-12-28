@@ -7,6 +7,7 @@
 #include "../drivers/PowerMeter.h"
 
 #include <ArduinoJson.h>
+#include <ctype.h>
 #include <DNSServer.h>
 #include <HTTPClient.h>
 #include <Preferences.h>
@@ -28,7 +29,7 @@ void EdgeNetwork::begin()
     ssid = preferences.getString("ssid", "");
     password = preferences.getString("password", "");
     kioskUrl = preferences.getString("kioskUrl", DEFAULT_KIOSK_URL);
-    controllerSecret = preferences.getString("controllerSecret", "");
+    controllerSecret = preferences.getString("deviceKey", "");
 
     server.on("/", HTTP_GET, []() { instance->handleProvisionPage(); });
     server.on("/generate_204", HTTP_GET, []() { instance->handleCaptiveRedirect(); });
@@ -63,6 +64,77 @@ void EdgeNetwork::begin()
     connectWifi();
     edgev2fw::begin(server);
     server.begin();
+}
+
+bool EdgeNetwork::handleUsbCommand(const String &command)
+{
+    if (command.startsWith("devicekey "))
+    {
+        allOutputsOff();
+        const String candidate = command.substring(10);
+        bool valid = candidate.length() == 64;
+        for (unsigned i = 0; valid && i < candidate.length(); ++i)
+            valid = isxdigit(static_cast<unsigned char>(candidate[i])) != 0;
+        if (!valid || preferences.putString("deviceKey", candidate) != candidate.length())
+        {
+            Serial.println("DEVICE_KEY_ERR");
+            return true;
+        }
+        controllerSecret = candidate;
+        Serial.println("DEVICE_KEY_OK");
+        return true;
+    }
+    if (command == "device-info")
+    {
+        Serial.print("DEVICE_INFO|");
+        Serial.print(deviceCode());
+        Serial.print('|');
+        Serial.print(macAddress());
+        Serial.print('|');
+        Serial.print(WiFi.localIP());
+        Serial.print('|');
+        Serial.print(WiFi.isConnected() ? "connected" : "offline");
+        Serial.print('|');
+        Serial.println(kioskUrl);
+        return true;
+    }
+    if (!command.startsWith("wifi-hotspot "))
+        return false;
+
+    const String payload = command.substring(13);
+    const int first = payload.indexOf('|');
+    const int second = first < 0 ? -1 : payload.indexOf('|', first + 1);
+    if (first < 0 || second < 0)
+    {
+        Serial.println("HOTSPOT_INVALID");
+        return true;
+    }
+    const String nextKioskUrl = payload.substring(0, first);
+    const String nextSsid = payload.substring(first + 1, second);
+    const String nextPassword = payload.substring(second + 1);
+    if (!nextKioskUrl.startsWith("http://") || nextKioskUrl.length() > 64
+        || nextKioskUrl.indexOf(' ') >= 0 || nextSsid.isEmpty()
+        || nextSsid.length() > 32 || nextPassword.length() < 8
+        || nextPassword.length() > 63 || nextPassword.indexOf('\n') >= 0
+        || nextPassword.indexOf('\r') >= 0)
+    {
+        Serial.println("HOTSPOT_INVALID");
+        return true;
+    }
+
+    allOutputsOff();
+    const bool saved = preferences.putString("ssid", nextSsid) == nextSsid.length()
+        && preferences.putString("password", nextPassword) == nextPassword.length()
+        && preferences.putString("kioskUrl", nextKioskUrl) == nextKioskUrl.length();
+    if (!saved)
+    {
+        Serial.println("HOTSPOT_SAVE_FAILED");
+        return true;
+    }
+    Serial.println("HOTSPOT_SAVED");
+    restartPending = true;
+    restartAt = millis() + 1000;
+    return true;
 }
 
 void EdgeNetwork::loop()
@@ -223,7 +295,7 @@ void EdgeNetwork::handleInfo()
     doc["controllerType"] = "ras_controller";
     doc["firmware"] = FIRMWARE_VERSION;
     doc["edgeProtocol"] = 2;
-    doc["relayOnEnabled"] = false;
+    doc["relayOnEnabled"] = edgev2fw::relayOnEnabled();
     doc["board"] = HARDWARE_MODEL;
     doc["mac"] = macAddress();
     doc["ipAddress"] = WiFi.localIP().toString();
@@ -335,7 +407,7 @@ void EdgeNetwork::registerWithKiosk()
     doc["mac"] = macAddress();
     doc["firmware"] = FIRMWARE_VERSION;
     doc["edgeProtocol"] = 2;
-    doc["relayOnEnabled"] = false;
+    doc["relayOnEnabled"] = edgev2fw::relayOnEnabled();
     doc["hardware"] = HARDWARE_MODEL;
     doc["ipAddress"] = WiFi.localIP().toString();
     String payload;
@@ -345,8 +417,10 @@ void EdgeNetwork::registerWithKiosk()
     if (!http.begin(base + "/api/controllers/register"))
         return;
     http.addHeader("Content-Type", "application/json");
-    http.setConnectTimeout(300);
-    http.setTimeout(400);
+    // Kiosk may need up to eight seconds to confirm approval with the BE.
+    // Do not lose the one-time device credential to a 400 ms LAN timeout.
+    http.setConnectTimeout(3000);
+    http.setTimeout(12000);
     const int code = http.POST(payload);
     if (code == 200 || code == 201)
     {
@@ -357,7 +431,7 @@ void EdgeNetwork::registerWithKiosk()
             if (secret != nullptr && secret[0] != '\0')
             {
                 controllerSecret = secret;
-                preferences.putString("controllerSecret", controllerSecret);
+                preferences.putString("deviceKey", controllerSecret);
             }
             const char *status = response["status"];
             registrationAccepted = status != nullptr &&
@@ -422,6 +496,8 @@ void EdgeNetwork::publishTelemetry()
     if (!http.begin(base + "/api/telemetry"))
         return;
     http.addHeader("Content-Type", "application/json");
+    if (!controllerSecret.isEmpty())
+        http.addHeader("X-Device-Key", controllerSecret);
     http.setConnectTimeout(300);
     http.setTimeout(400);
     const int code = http.POST(payload);

@@ -13,6 +13,7 @@ EdgeNetwork edgeNetwork;
 namespace
 {
 String commandBuffer;
+bool commandOverflow = false;
 unsigned long lastFloatLogAt = 0;
 
 void readSerialCommands()
@@ -22,19 +23,30 @@ void readSerialCommands()
         const char value = static_cast<char>(Serial.read());
         if (value == '\r' || value == '\n')
         {
-            if (commandBuffer.length() > 0)
+            if (commandOverflow)
             {
-                commandBuffer.trim();
-                if (!edgev2fw::serial(commandBuffer))
-                    handleSerialCommand(commandBuffer);
-                commandBuffer.clear();
+                Serial.println("ERR command too long");
             }
+            else if (commandBuffer.length() > 0)
+            {
+                if (!commandBuffer.startsWith("wifi-hotspot "))
+                    commandBuffer.trim();
+                if (!edgeNetwork.handleUsbCommand(commandBuffer)
+                    && !edgev2fw::serial(commandBuffer))
+                    handleSerialCommand(commandBuffer);
+            }
+            commandBuffer.clear();
+            commandOverflow = false;
             continue;
         }
 
         if (commandBuffer.length() < COMMAND_BUFFER_SIZE - 1)
         {
             commandBuffer += value;
+        }
+        else
+        {
+            commandOverflow = true;
         }
     }
 }
