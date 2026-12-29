@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Device Controller giả lập</title>
+<style>
+  :root {font-family: system-ui, sans-serif; color: #123b35; background: #edf7f4}
+  body {margin: 0; padding: 24px; max-width: 1050px; margin-inline: auto}
+  h1 {margin: 0 0 6px; font-size: 1.7rem} h2 {font-size: 1.15rem; margin: 0 0 12px}
+  p {line-height: 1.5} .muted {color: #58766f; font-size: .9rem}
+  .card {background: white; border: 1px solid #cde3db; border-radius: 16px; padding: 18px; margin-top: 16px}
+  .grid {display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px}
+  .tile {border: 1px solid #d7e8e2; border-radius: 12px; padding: 14px; background: #f8fcfa}
+  .name {font-weight: 700} .value {font-size: 1.6rem; font-weight: 750; margin: 6px 0}
+  .on {color: #00815f} .off {color: #be4b42}
+  button {cursor: pointer; padding: 9px 14px; border: 1px solid #00815f; color: #006a50; border-radius: 9px; background: white; font: inherit}
+  button:focus-visible, input:focus-visible {outline: 3px solid #45b49e; outline-offset: 2px}
+  button:hover {background: #e2f6ed} input {font: inherit; padding: 9px; border: 1px solid #afcbc2; border-radius: 9px; min-width: 0}
+  input[type=number] {width: 80px} .meter {display: flex; align-items: center; gap: 8px; flex-wrap: wrap}
+  .meter label {flex: 1; min-width: 120px} .error {color: #bb3028} .ok {color: #007a52}
+  .toolbar {display: flex; flex-wrap: wrap; align-items: center; gap: 10px}
+  #token {width: 190px} #message {min-height: 1.5em}
+</style>
+<h1>ESP Device Controller giả lập</h1>
+<p class="muted">Thử phao và đồng hồ KWS-AC301 ở đây. Ba SSR chỉ đổi trạng thái khi lệnh bật/tắt đến từ Kiosk hoặc bộ thử lệnh có chữ ký.</p>
+<section class="card">
+  <div class="toolbar"><strong id="device">Đang kết nối…</strong><span id="pair"></span><span id="heartbeat"></span></div>
+  <p class="muted" id="last">Lệnh SSR gần nhất: chưa có</p>
+</section>
+<section class="card"><h2>Trạng thái SSR trả về</h2><div class="grid" id="ssr"></div></section>
+<section class="card">
+  <h2>Chạm phao</h2>
+  <p class="muted">Nhấn một phao để đổi 0 ↔ 1. FE sẽ đọc mã float_1…float_4; cách hiểu Cạn/Tràn theo cấu hình ở khu thử.</p>
+  <div class="grid" id="floats"></div>
+</section>
+<section class="card">
+  <h2>Giá trị KWS-AC301 trả về</h2>
+  <p class="muted">Nhập giá trị mô phỏng rồi bấm Cập nhật. FE hiện dùng V, A, W và kWh; các chỉ số còn lại cũng có sẵn cho API.</p>
+  <div class="grid" id="meters"></div>
+</section>
+<section class="card">
+  <div class="toolbar"><label for="token">Mã thao tác giả lập</label><input id="token" type="password" autocomplete="off" placeholder="Mã in trong terminal"><button id="save">Lưu mã</button></div>
+  <p id="message" role="status" aria-live="polite"></p>
+</section>
+<script>
+const names = {meter_v:'Điện áp',meter_a:'Dòng điện',meter_w:'Công suất',meter_va:'Công suất biểu kiến',meter_kwh:'Điện năng',meter_hz:'Tần số',meter_pf:'Hệ số công suất',meter_min:'Thời gian chạy',meter_c:'Nhiệt độ'};
+const pins = [4,26,25], floatPins = [13,14,16,17];
+const meterOrder = ['meter_v','meter_a','meter_w','meter_kwh','meter_va','meter_hz','meter_pf','meter_min','meter_c'];
+let current = null;
+const token = document.getElementById('token'); token.value = sessionStorage.getItem('simToken') || '';
+document.getElementById('save').onclick = () => {sessionStorage.setItem('simToken', token.value); message('Đã lưu mã cho tab này.', false)};
+function message(value, error) { const el = document.getElementById('message'); el.textContent = value; el.className = error ? 'error' : 'ok' }
+function node(tag, cls, value) { const el = document.createElement(tag); el.className = cls; el.textContent = value; return el }
+function render(data) {
+  const first = current === null; current = data;
+  document.getElementById('device').textContent = data.deviceCode;
+  document.getElementById('pair').textContent = data.approved ? '• Kiosk đã duyệt' : '• Chưa được Kiosk duyệt';
+  document.getElementById('heartbeat').textContent = data.heartbeatAgeSeconds === null ? '• Chưa có heartbeat' : `• Heartbeat ${data.heartbeatAgeSeconds}s trước`;
+  const cmd = data.lastCommand;
+  document.getElementById('last').textContent = cmd ? `Lệnh SSR gần nhất: ${cmd.command.toUpperCase()} kênh ${cmd.channel} • ${cmd.result} • ${new Date(cmd.atEpoch * 1000).toLocaleTimeString('vi-VN')}` : 'Lệnh SSR gần nhất: chưa có';
+  const ssr = document.getElementById('ssr'); ssr.replaceChildren();
+  data.outputs.forEach((out, i) => {const card=node('div','tile',''); card.append(node('div','name',`SSR ${i+1} • OUT-0${i+1} • GPIO${pins[i]}`),node('div',`value ${out.on?'on':'off'}`,out.on?'ĐANG BẬT':'ĐANG TẮT')); ssr.append(card)});
+  const floats=document.getElementById('floats'); floats.replaceChildren();
+  data.floats.forEach((v,i) => {const card=node('div','tile',''); const btn=node('button','',v?'Nhả phao (về 0)':'Chạm phao (lên 1)'); btn.onclick=()=>control({kind:'float',index:i+1,value:v?0:1}); card.append(node('div','name',`Phao ${i+1} • GPIO${floatPins[i]}`),node('div',`value ${v?'on':'off'}`,`Giá trị: ${v}`),btn); floats.append(card)});
+  const meters=document.getElementById('meters');
+  if (first) {meterOrder.forEach(code=>{const card=node('div','tile',''); const row=node('div','meter',''); const label=node('label','name',names[code]); const input=document.createElement('input'); input.type='number'; input.step='any'; input.dataset.code=code; const button=node('button','','Cập nhật'); button.onclick=()=>{const value=Number(input.value); if(input.value.trim()===''||!Number.isFinite(value)){message('Nhập một giá trị số hợp lệ.',true);return} control({kind:'meter',code,value})}; row.append(label,input,node('span','',data.meterUnits[code]),button); card.append(row); meters.append(card)})}
+  meters.querySelectorAll('input').forEach(input=>{if(document.activeElement!==input) input.value=data.meters[input.dataset.code]});
+}
+async function refresh(){try{const response=await fetch('/sim/state',{cache:'no-store'});if(!response.ok)throw Error(`HTTP ${response.status}`);render(await response.json())}catch(e){message(`Không lấy được trạng thái: ${e.message}`,true)}}
+async function control(body){try{const response=await fetch('/sim/control',{method:'POST',headers:{'Content-Type':'application/json','X-Sim-Token':token.value},body:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Error(data.error||`HTTP ${response.status}`);render(data);message(body.kind==='float'?`Đã đổi phao ${body.index} thành ${body.value}.`:`Đã đặt ${names[body.code]} = ${body.value} ${data.meterUnits[body.code]}.`,false)}catch(e){message(`Không cập nhật: ${e.message}`,true)}}
+refresh(); setInterval(refresh, 1000);
+</script>
+</html>
