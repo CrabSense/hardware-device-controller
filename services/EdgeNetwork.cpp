@@ -72,10 +72,12 @@ bool EdgeNetwork::handleUsbCommand(const String &command)
     if (command.startsWith("profile "))
     {
         const String code = command.substring(8);
-        bool valid = code.length() == 41 && code.startsWith("CTRL-");
-        for (unsigned i = 5; valid && i < code.length(); ++i)
-            valid = (i == 13 || i == 18 || i == 23 || i == 28) ? code[i] == '-'
-                : isxdigit(static_cast<unsigned char>(code[i])) != 0;
+        bool valid = code.length() > 0 && code.length() <= 64;
+        for (unsigned i = 0; valid && i < code.length(); ++i)
+        {
+            const unsigned char value = static_cast<unsigned char>(code[i]);
+            valid = isalnum(value) != 0 || value == '-' || value == '_';
+        }
         if (!valid || preferences.putString("profileCode", code) != code.length())
         {
             Serial.println("PROFILE_ERR");
