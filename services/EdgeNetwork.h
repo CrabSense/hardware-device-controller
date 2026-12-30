@@ -29,6 +29,7 @@ private:
     String ssid;
     String password;
     String kioskUrl;
+    String profileCode;
     String controllerSecret;
     bool registrationAccepted = false;
     bool provisioningMode = false;

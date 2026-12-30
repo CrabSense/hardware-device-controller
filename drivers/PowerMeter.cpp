@@ -8,7 +8,7 @@
 
 namespace
 {
-HardwareSerial rs485(2);
+HardwareSerial ac301Uart(2);
 unsigned long lastPollAt = 0;
 uint8_t rxBuf[64];
 size_t rxLen = 0;
@@ -42,8 +42,8 @@ void printHex(const uint8_t *data, size_t len)
 
 void drainRx()
 {
-    while (rs485.available() > 0 && rxLen < sizeof(rxBuf))
-        rxBuf[rxLen++] = static_cast<uint8_t>(rs485.read());
+    while (ac301Uart.available() > 0 && rxLen < sizeof(rxBuf))
+        rxBuf[rxLen++] = static_cast<uint8_t>(ac301Uart.read());
 }
 
 void waitRx(unsigned long ms)
@@ -59,7 +59,7 @@ void waitRx(unsigned long ms)
 void sendRead(uint8_t fn, uint16_t start, uint16_t count)
 {
     uint8_t req[8] = {
-        RS485_SLAVE_ADDR,
+        AC301_SLAVE_ADDR,
         fn,
         static_cast<uint8_t>(start >> 8),
         static_cast<uint8_t>(start),
@@ -71,10 +71,10 @@ void sendRead(uint8_t fn, uint16_t start, uint16_t count)
     req[6] = static_cast<uint8_t>(crc);
     req[7] = static_cast<uint8_t>(crc >> 8);
 
-    Serial.print("RS485 TX: ");
+    Serial.print("AC301 UART TX: ");
     printHex(req, sizeof(req));
-    rs485.write(req, sizeof(req));
-    rs485.flush();
+    ac301Uart.write(req, sizeof(req));
+    ac301Uart.flush();
 }
 
 uint16_t regAt(uint8_t i)
@@ -86,7 +86,7 @@ void parseIfPossible()
 {
     if (rxLen < 7)
         return;
-    if (rxBuf[0] != RS485_SLAVE_ADDR)
+    if (rxBuf[0] != AC301_SLAVE_ADDR)
         return;
     if (rxBuf[1] != 0x03 && rxBuf[1] != 0x04)
         return;
@@ -169,25 +169,25 @@ void parseIfPossible()
 
 void setupPowerMeter()
 {
-    rs485.begin(RS485_BAUD_RATE, SERIAL_8N1, PIN_RS485_RX, PIN_RS485_TX);
-    Serial.print("RS485 UART2 RX=");
-    Serial.print(PIN_RS485_RX);
+    ac301Uart.begin(AC301_BAUD_RATE, SERIAL_8N1, PIN_AC301_RX, PIN_AC301_TX);
+    Serial.print("AC301 UART2 RX=");
+    Serial.print(PIN_AC301_RX);
     Serial.print(" TX=");
-    Serial.print(PIN_RS485_TX);
+    Serial.print(PIN_AC301_TX);
     Serial.print(" baud=");
-    Serial.println(RS485_BAUD_RATE);
+    Serial.println(AC301_BAUD_RATE);
 }
 
 void pollPowerMeter()
 {
     const unsigned long now = millis();
-    if (now - lastPollAt < RS485_POLL_INTERVAL_MS)
+    if (now - lastPollAt < AC301_POLL_INTERVAL_MS)
         return;
     lastPollAt = now;
     lastReading.ok=false; // A failed CRC/timeout must not reuse a successful sample.
 
-    while (rs485.available() > 0)
-        rs485.read();
+    while (ac301Uart.available() > 0)
+        ac301Uart.read();
     rxLen = 0;
 
     sendRead(0x03, 0x000E, 17);
@@ -215,7 +215,7 @@ void printPowerMeterStatus()
 
 bool latestMeter(MeterReading *out)
 {
-    if (out == nullptr || !lastReading.ok || millis()-lastValidAt>RS485_POLL_INTERVAL_MS+1000)
+    if (out == nullptr || !lastReading.ok || millis()-lastValidAt>AC301_POLL_INTERVAL_MS+1000)
         return false;
     *out = lastReading;
     return true;

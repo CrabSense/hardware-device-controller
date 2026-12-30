@@ -151,7 +151,7 @@ void handle(WebServer& server,const String& deviceCode) {
                     measured=static_cast<uint64_t>(time(nullptr)); break;
                 }
             }
-            if(port=="RS485-01" && String(doc["busAddress"]|"")==String(RS485_SLAVE_ADDR)) {
+              if(port=="UART2-01" && String(doc["busAddress"]|"")==String(AC301_SLAVE_ADDR)) {
                 // Only the existing AC301 driver's decoded metrics; no arbitrary Modbus register reads.
                 String metric=doc["busRegister"]|"";
                 MeterReading reading{};

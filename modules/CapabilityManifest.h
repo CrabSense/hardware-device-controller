@@ -30,8 +30,9 @@ inline bool initializeCapabilityManifest(Preferences& nvs) {
         const char* name=getFloatSensorCode(i);
         if(!byte(getFloatPin(i)) || !add(name,strlen(name)+1)) return false;
     }
-    const uint8_t reserved[]={PIN_RS485_RX,PIN_RS485_TX,OUTPUT_ACTIVE_LEVEL,FLOAT_ACTIVE_LEVEL};
-    if(!add(reserved,sizeof(reserved))) return false;
+    const uint8_t reserved[]={PIN_AC301_RX,PIN_AC301_TX,OUTPUT_ACTIVE_LEVEL,FLOAT_ACTIVE_LEVEL};
+    const char uartPort[]="UART2-01:UART:AC301";
+    if(!add(reserved,sizeof(reserved)) || !add(uartPort,sizeof(uartPort))) return false;
     uint8_t hash[32];
     const auto* md=mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
     if(!md || mbedtls_md(md,layout,used,hash)!=0) return false;
@@ -65,6 +66,6 @@ inline void appendCapabilityManifest(JsonObject doc, const String& deviceCode) {
         p["gpio"]=getFloatPin(i); p["activeLevel"]=FLOAT_ACTIVE_LEVEL==HIGH?"HIGH":"LOW"; p["sensorCode"]=getFloatSensorCode(i);
     }
     JsonObject bus=ports.add<JsonObject>();
-    bus["portCode"]="RS485-01"; bus["type"]="RS485";
-    bus["gpio"]=PIN_RS485_RX; bus["secondaryGpio"]=PIN_RS485_TX;
+    bus["portCode"]="UART2-01"; bus["type"]="UART";
+    bus["gpio"]=PIN_AC301_RX; bus["secondaryGpio"]=PIN_AC301_TX;
 }

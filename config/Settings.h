@@ -17,9 +17,9 @@
 #define PROVISION_HTTP_PORT 80
 #define DEFAULT_KIOSK_URL "http://192.168.1.10:8090"
 
-#define RS485_BAUD_RATE 9600
-#define RS485_POLL_INTERVAL_MS 2000
-#define RS485_SLAVE_ADDR 2
+#define AC301_BAUD_RATE 9600
+#define AC301_POLL_INTERVAL_MS 2000
+#define AC301_SLAVE_ADDR 2
 
 // Định danh firmware/board báo lên BE. Không hardcode trong code logic.
 #define FIRMWARE_VERSION "2.0.0-rc2"

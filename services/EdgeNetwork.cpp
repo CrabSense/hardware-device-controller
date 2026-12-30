@@ -29,6 +29,7 @@ void EdgeNetwork::begin()
     ssid = preferences.getString("ssid", "");
     password = preferences.getString("password", "");
     kioskUrl = preferences.getString("kioskUrl", DEFAULT_KIOSK_URL);
+    profileCode = preferences.getString("profileCode", "");
     controllerSecret = preferences.getString("deviceKey", "");
 
     server.on("/", HTTP_GET, []() { instance->handleProvisionPage(); });
@@ -68,6 +69,28 @@ void EdgeNetwork::begin()
 
 bool EdgeNetwork::handleUsbCommand(const String &command)
 {
+    if (command.startsWith("profile "))
+    {
+        const String code = command.substring(8);
+        bool valid = code.length() == 41 && code.startsWith("CTRL-");
+        for (unsigned i = 5; valid && i < code.length(); ++i)
+            valid = (i == 13 || i == 18 || i == 23 || i == 28) ? code[i] == '-'
+                : isxdigit(static_cast<unsigned char>(code[i])) != 0;
+        if (!valid || preferences.putString("profileCode", code) != code.length())
+        {
+            Serial.println("PROFILE_ERR");
+            return true;
+        }
+        allOutputsOff();
+        preferences.remove("deviceKey");
+        controllerSecret = "";
+        profileCode = code;
+        registrationAccepted = false;
+        Serial.println("PROFILE_SAVED");
+        restartPending = true;
+        restartAt = millis() + 1000;
+        return true;
+    }
     if (command.startsWith("devicekey "))
     {
         allOutputsOff();
@@ -511,6 +534,8 @@ void EdgeNetwork::publishTelemetry()
 
 String EdgeNetwork::deviceCode() const
 {
+    if (!profileCode.isEmpty())
+        return profileCode;
     // Lấy 4 hex cuối của MAC: mỗi board một mã, tránh trùng khi có nhiều kiosk.
     String mac = WiFi.macAddress();
     mac.replace(":", "");
